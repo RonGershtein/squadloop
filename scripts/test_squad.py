@@ -62,6 +62,7 @@ class SquadTest(unittest.TestCase):
         self.write(path, [reply(1, "m", 1), reply(1, "m", 1_000_000, cache_creation_input_tokens=300_000,
                           cache_read_input_tokens=1_000_000, cache_creation={"ephemeral_1h_input_tokens": 100_000})])
         used = squad.usage_of(squad.transcript(path).messages.values())
+        self.assertEqual(used["tokens"], 10 + 300_000 + 1_000_000)
         self.assertAlmostEqual(used["cost"], 10 + 0.2 * 2.5 + 0.1 * 4 + 0.1 + 10 * 2 / 1e6)
 
     def test_unknown_model_is_reported_not_guessed(self):

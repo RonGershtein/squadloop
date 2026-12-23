@@ -142,13 +142,13 @@ function step(state, name, over) {
 function parts() {
   if (!run.parts.length) return '<h2>The loop</h2><p class="soft">The plan critic goes first. The parts show up here once you approve the plan.</p>'
   return run.parts.map(p => `<section class="part"><div class="row wrap"><h2 class="grow" style="margin:0">Part ${p.n}: ${esc(p.title)}</h2>
-    ${p.rounds.length ? `<span class="soft small num">${money(p.cost)}, ${count(p.tokens)} tokens</span>` : ''}${tag(p.status)}</div>
+    ${p.rounds.length ? `<span class="soft small num">${money(p.cost)}, ${count(p.tokens)} new tokens</span>` : ''}${tag(p.status)}</div>
     ${p.rounds.map(r => { const over = Object.values(r.steps).some(x => x.state === 'changes'); return `<div class="loop"><span class="soft small">Round ${r.n}</span>${STEPS.map(s => step(r.steps[s], s, over)).join('')}</div>` }).join('')}</section>`).join('')
 }
 
 function bars(rows) {
   const top = Math.max(...rows.map(r => r.cost), 0.0001)
-  return `<div class="bars">${rows.map(r => `<span>${esc(cap(r.name))}</span><div title="${esc(r.name)}: ${money(r.cost)}, ${count(r.tokens)} tokens"><div class="bar" style="width:${r.cost / top * 100}%"></div></div>
+  return `<div class="bars">${rows.map(r => `<span>${esc(cap(r.name))}</span><div title="${esc(r.name)}: ${money(r.cost)}, ${count(r.tokens)} new tokens"><div class="bar" style="width:${r.cost / top * 100}%"></div></div>
     <span class="num r">${money(r.cost)}</span><span class="num r soft small">${count(r.tokens)}</span>`).join('')}</div>`
 }
 
@@ -160,7 +160,7 @@ const VIEWS = {
     const marks = { changes: tag('changes', 'Back to coder'), pass: tag('pass'), waiting: tag('you', 'You'), failed: tag('failed', 'Failed'), done: tag('done') }
     return `<div class="over"><section class="panel">${parts()}</section>
       <div class="stack"><section class="panel"><h2>Running now</h2><div class="list">${live.map(p => `<div><div class="row"><h3 class="grow clip">${esc(p.label)}</h3>${span(p.start)}</div>
-        <div class="soft small clip" title="${esc(p.action)}">${esc(p.action || 'Starting')}</div><div class="soft small num">${[esc(model(p)), `${count(p.tokens)} tokens`, money(p.cost)].filter(Boolean).join(', ')}</div></div>`).join('') || '<p class="soft">No agent is running.</p>'}</div></section>
+        <div class="soft small clip" title="${esc(p.action)}">${esc(p.action || 'Starting')}</div><div class="soft small num">${[esc(model(p)), `${count(p.tokens)} new tokens`, money(p.cost)].filter(Boolean).join(', ')}</div></div>`).join('') || '<p class="soft">No agent is running.</p>'}</div></section>
         <section class="panel"><h2>Up next</h2>${queue(run.queue.slice(0, 5))}</section></div>
       <div class="stack"><section class="panel"><h2>Cost by role</h2>${bars(run.roles)}</section>
         <section class="panel"><h2>Activity</h2><div class="list small" id="events" tabindex="0" aria-label="Activity">${run.events.map(e => `<div class="row" style="align-items:baseline"><span class="soft num">${time(e.at)}</span><span class="grow">${esc(e.text)}</span>${marks[e.kind] || ''}</div>`).join('')}</div></section></div></div>`
@@ -168,7 +168,7 @@ const VIEWS = {
   processes() {
     const ordered = run.processes.filter(p => !p.parent).reverse().flatMap(p => [p, ...run.processes.filter(c => c.parent === p.id)])
     const rest = run.processes.filter(p => !ordered.includes(p))
-    return `<section class="panel scroll">${run.processes.length ? `<table><thead><tr><th>Process</th><th>Status</th><th>Last action</th><th>Model</th><th class="r">Started</th><th class="r">Time</th><th class="r">Output</th><th class="r">Tokens</th><th class="r">Cost</th><th>Report</th></tr></thead><tbody>
+    return `<section class="panel scroll">${run.processes.length ? `<table><thead><tr><th>Process</th><th>Status</th><th>Last action</th><th>Model</th><th class="r">Started</th><th class="r">Time</th><th class="r">Output</th><th class="r">New tokens</th><th class="r">Cost</th><th>Report</th></tr></thead><tbody>
       ${[...ordered, ...rest].map(p => `<tr><td style="${p.parent ? 'padding-left:24px' : 'font-weight:600'}">${esc(p.label)}</td><td>${result(p)}</td><td class="soft clip" style="max-width:380px" title="${esc(p.action)}">${esc(p.action)}</td><td>${esc(model(p))}</td><td class="r num">${time(p.start)}</td><td class="r">${span(p.start, p.end)}</td>
       <td class="r num">${count(p.output)}</td><td class="r num">${count(p.tokens)}</td><td class="r num">${money(p.cost)}</td><td>${p.report ? `<button data-report="${esc(p.report)}">Open</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="soft">No agent has started yet.</p>'}</section>`
   },
@@ -179,8 +179,8 @@ const VIEWS = {
     const models = Object.entries(t.models).map(([name, m]) => ({ name: name.replace('claude-', ''), ...m })).sort((a, b) => b.cost - a.cost)
     const kinds = [['Fresh input', t.input], ['Written to cache', t.cache_write], ['Read from cache', t.cache_read], ['Output', t.output]]
     return `<div class="two"><section class="panel"><h2>By role</h2>${bars(run.roles)}</section><section class="panel"><h2>By part</h2>${bars(partRows)}</section>
-      <section class="panel"><h2>By model</h2>${bars(models)}</section><section class="panel"><h2>Kinds of tokens</h2><table>${kinds.map(([n, v]) => `<tr><td>${n}</td><td class="r num">${count(v)}</td><td class="r num soft">${t.tokens ? (v / t.tokens * 100).toFixed(1) : 0}%</td></tr>`).join('')}</table></section></div>
-      <p class="soft small" style="margin-top:16px">Estimated from public API list prices. With a Claude subscription this is not what you are billed.${t.unpriced ? ` ${count(t.unpriced)} tokens come from a model without a known price and are not in the cost.` : ''}</p>`
+      <section class="panel"><h2>By model</h2>${bars(models)}</section><section class="panel"><h2>Kinds of tokens</h2><table>${kinds.map(([n, v]) => `<tr><td>${n}</td><td class="r num">${count(v)}</td><td class="r num soft">${t.tokens ? (v / (t.tokens + t.cache_read) * 100).toFixed(1) : 0}%</td></tr>`).join('')}</table></section></div>
+      <p class="soft small" style="margin-top:16px;max-width:100ch">An agent sends its whole conversation again with every step. The repeated part is re-read from the cache at a fraction of the price, so it is counted apart from new tokens. Costs are estimated from public API list prices. With a Claude subscription this is not what you are billed.${t.unpriced ? ` ${count(t.unpriced)} tokens come from a model without a known price and are not in the cost.` : ''}</p>`
   },
   improve: () => `<section class="panel">${lessons ? markdown(lessons) : '<h2>Improvement report</h2><p class="soft">Written at the end of the run: what the reviewer found, how it was fixed, and what to add to CLAUDE.md so it does not come back.</p>'}</section>`,
 }
@@ -193,8 +193,8 @@ function render() {
   $('detail').textContent = detail
   document.title = `${{ waiting: 'Needs you: ', failed: 'Failed: ', done: 'Finished: ' }[run.status] || ''}${run.title}`
   const passed = run.parts.filter(p => p.status === 'passed').length
-  $('figures').innerHTML = [['Time', span(run.started, run.ended)], ['Parts passed', run.parts.length ? `${passed} of ${run.parts.length}` : 'None yet'], ['Rounds', run.parts.reduce((n, p) => n + p.rounds.length, 0)], ['Agents', run.processes.length], ['Tokens', count(run.total.tokens)], ['Feature cost, estimated', money(run.total.cost)]]
-    .map(([k, v], i) => `<div class="${i === 5 ? 'cost' : ''}"><dt>${k}</dt><dd>${v}</dd></div>`).join('')
+  $('figures').innerHTML = [['Time', span(run.started, run.ended)], ['Parts passed', run.parts.length ? `${passed} of ${run.parts.length}` : 'None yet'], ['Rounds', run.parts.reduce((n, p) => n + p.rounds.length, 0)], ['Agents', run.processes.length], ['New tokens', count(run.total.tokens)], ['Re-read from cache', count(run.total.cache_read)], ['Feature cost, estimated', money(run.total.cost)]]
+    .map(([k, v], i) => `<div class="${k.startsWith('Feature') ? 'cost' : ''}"><dt>${k}</dt><dd>${v}</dd></div>`).join('')
   TABS.forEach(t => { $('t-' + t).setAttribute('aria-selected', t === tab); $('t-' + t).tabIndex = t === tab ? 0 : -1 })
   $('t-processes').textContent = `Processes (${run.processes.length})`
   $('t-waiting').textContent = `Waiting (${run.queue.length})`

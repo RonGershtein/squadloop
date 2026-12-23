@@ -160,7 +160,7 @@ def price_of(model):
 
 
 def usage_of(messages, since=0):
-    """Token counts, estimated cost and cost per model."""
+    """Token counts, estimated cost and cost per model. "tokens" leaves out what was re-read from the cache."""
     total = {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0, "cost": 0.0, "unpriced": 0, "models": {}}
     for at, model, usage in messages:
         if (at or 0) < since:
@@ -182,9 +182,9 @@ def usage_of(messages, since=0):
         for key, n in (("input", fresh), ("cache_write", written), ("cache_read", read), ("output", out), ("cost", cost)):
             total[key] += n
         row = total["models"].setdefault(model, {"tokens": 0, "cost": 0.0})
-        row["tokens"] += fresh + written + read + out
+        row["tokens"] += fresh + written + out
         row["cost"] += cost
-    total["tokens"] = sum(total[k] for k in ("input", "cache_write", "cache_read", "output"))
+    total["tokens"] = sum(total[k] for k in ("input", "cache_write", "output"))
     return total
 
 

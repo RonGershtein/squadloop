@@ -146,4 +146,4 @@ Reports to read: <absolute paths, or none>
 Write your report to: <absolute path>
 ```
 
-Do not paste reports or code into prompts, and do not tell the reviewer or security what verdict you expect.
+If an agent reports that it was not allowed to read its role file, dispatch it again with the text of that file in the prompt. Otherwise, do not paste reports or code into prompts, and do not tell the reviewer or security what verdict you expect.

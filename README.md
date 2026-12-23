@@ -92,7 +92,7 @@ Only you can start it. Claude never runs it on its own.
 
 ### What it costs
 
-Each round starts at least three agents, so it uses far more tokens than a normal session. Building one or two small functions in test runs on Sonnet 5.5 came to roughly $2 to $5 at API prices. Use it for features, not for one-line fixes.
+Each round starts at least three agents, so it uses far more tokens than a normal session. Building one or two small functions in test runs on Sonnet 5.5 came to roughly $2 to $6 at API prices. Most of the tokens in such a run are the same text re-read from the cache at a fraction of the price, so the dashboard counts them apart from new tokens. Use it for features, not for one-line fixes.
 
 ## Works better with
 
