@@ -59,6 +59,8 @@ You get a pop-up with its own sound when:
 | **The squad failed** | 5 rounds without a pass, a blocked agent, an API error, or 15 minutes of silence |
 | **The squad is finished** | every part passed and the full test suite is green |
 
+Click the pop-up and Claude opens on the session that is waiting (in the Claude desktop app). The question itself is on the dashboard too, with an **Answer in Claude** button.
+
 The dashboard reads the logs that Claude Code already keeps on your computer. It adds almost no tokens, it can only be opened from your own computer, and it sends nothing anywhere.
 
 > Costs are estimates from public API list prices. With a Claude subscription, they are not what you are billed.

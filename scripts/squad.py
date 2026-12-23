@@ -82,9 +82,9 @@ def save_state(state):
     tmp.replace(path)
 
 
-def set_status(state, status, message=""):
+def set_status(state, status, message="", question=""):
     now = time.time()
-    state.update(status=status, message=message, since=now)
+    state.update(status=status, message=message, question=question[:20_000], since=now)
     if status != "working":
         state["log"].append({"at": now, "kind": status, "text": message})
     save_state(state)
@@ -332,7 +332,7 @@ def build_queue(state, parts):
 def effective(state, last_activity):
     """A wait is over once Claude writes again, even if nobody told us."""
     if state["status"] == "waiting" and last_activity > state["since"] + 1:
-        return {**state, "status": "working", "message": ""}
+        return {**state, "status": "working", "message": "", "question": ""}
     return state
 
 
@@ -351,7 +351,7 @@ def snapshot(session):
     active = [a["last"] or 0 for a in agents.values()] + [log.last_assistant or 0 for log, _ in logs]
     state = effective(state, max(active, default=0))
     if state["status"] == "failed" and any(a["start"] > state["since"] for a in agents.values()):
-        state = {**state, "status": "working", "message": ""}
+        state = {**state, "status": "working", "message": "", "question": ""}
     end = state["since"] if state["status"] == "done" else None
     lead = merge(usage_of((m for m in log.messages.values() if not end or (m[0] or 0) <= end + 60), at)
                  for log, at in logs)
@@ -379,6 +379,7 @@ def snapshot(session):
     return {
         "session": session, "title": state["title"], "repo": state["repo"], "branch": state["branch"],
         "status": state["status"], "message": state["message"], "since": state["since"],
+        "question": state.get("question", ""), "answer_url": answer_url(state),
         "started": min(sessions_of(state).values()), "ended": end, "now": time.time(), "max_rounds": MAX_ROUNDS,
         "total": total, "parts": parts, "queue": build_queue(state, parts),
         "processes": sorted(processes, key=lambda p: p["start"]),
@@ -432,13 +433,23 @@ def spawn(command):
                      stderr=subprocess.DEVNULL, start_new_session=True)
 
 
-def windows_alert_script(kind, title, text, sound, url):
+def answer_url(state):
+    """Opens this session in the Claude desktop app. Terminal sessions have no such link.
+
+    shortcut: the app uses this link itself but does not document it, recheck if it stops working.
+    """
+    host = state.get("host") or ""
+    return f"claude://code/needs-input?session={host}" if re.fullmatch(r"local_[\w-]+", host) else None
+
+
+def windows_alert_script(kind, title, text, sound, url, answer=None):
     def quoted(value):  # base64, so no text can break out into PowerShell
         encoded = base64.b64encode(value.encode()).decode()
         return f"([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{encoded}')))"
     scenario = "" if kind == "done" else ' scenario="reminder"'
-    toast = (f'<toast{scenario}><visual><binding template="ToastGeneric"><text>{html.escape(title)}</text>'
-             f'<text>{html.escape(text)}</text></binding></visual><audio silent="true"/><actions>'
+    answer_button = f'<action content="Answer in Claude" activationType="protocol" arguments="{html.escape(answer)}"/>' if answer else ""
+    toast = (f'<toast{scenario} activationType="protocol" launch="{html.escape(answer or url)}"><visual><binding template="ToastGeneric"><text>{html.escape(title)}</text>'
+             f'<text>{html.escape(text)}</text></binding></visual><audio silent="true"/><actions>{answer_button}'
              f'<action content="Open dashboard" activationType="protocol" arguments="{html.escape(url)}"/>'
              f'<action content="Dismiss" activationType="system" arguments="dismiss"/></actions></toast>')
     return f"""
@@ -461,7 +472,7 @@ def notify(kind, state, run=spawn):
     if powershell():
         if shutil.which("wslpath"):
             sound = subprocess.run(["wslpath", "-w", sound], capture_output=True, text=True).stdout.strip()
-        script = windows_alert_script(kind, title, text, sound, url)
+        script = windows_alert_script(kind, title, text, sound, url, answer_url(state))
         return run([powershell(), "-NoProfile", "-NonInteractive", "-EncodedCommand",
                     base64.b64encode(script.encode("utf-16-le")).decode()])
     if sys.platform == "darwin":
@@ -474,8 +485,8 @@ def notify(kind, state, run=spawn):
     return run([player, sound]) if player else None
 
 
-def alert(state, status, message):
-    set_status(state, status, message)
+def alert(state, status, message, question=""):
+    set_status(state, status, message, question)
     notify(status, state)
 
 
@@ -634,7 +645,8 @@ def git(*args):
 def cmd_open(session):
     root = git("rev-parse", "--show-toplevel") or os.getcwd()
     state = {"session": session, "started": time.time(), "title": Path(root).name, "repo": root,
-             "branch": git("branch", "--show-current"), "workspace": None, "log": []}
+             "branch": git("branch", "--show-current"), "workspace": None, "log": [],
+             "host": os.environ.get("CLAUDE_CODE_HOST_SESSION_ID")}
     set_status(state, "working")
     # Hooks cannot see where the skill is installed, so they call it through this link.
     link = HOME / "squad.py"
@@ -666,12 +678,33 @@ def cmd_finish(session, status, message):
     alert(load_state(session) or sys.exit("run 'open' first"), status, message)
 
 
+def question_of(event):
+    """What the user has to answer: (one line for the pop-up, full text for the dashboard)"""
+    given = event.get("tool_input") or {}
+    if event.get("tool_name") == "ExitPlanMode":
+        return "Approve the plan", given.get("plan") or ""
+    if event.get("tool_name") == "AskUserQuestion":
+        asked = given.get("questions") or []
+        text = "\n\n".join(f"### {q.get('question', '')}\n" + "\n".join(
+            f"- **{o.get('label', '')}:** {o.get('description', '')}" for o in q.get("options") or []) for q in asked)
+        return asked[0].get("question", "") if asked else "Answer a question", text
+    if event["hook_event_name"] == "Notification":
+        return event.get("message") or "Permission needed", ""
+    text = (event.get("last_assistant_message") or "").strip()
+    return re.sub(r"[*`#]", "", text.split("\n")[-1]).strip() or "Waiting for your answer", text
+
+
 def cmd_hook():
     event = json.load(sys.stdin)
     state = load_state(event.get("session_id"))
-    if not state or state["status"] == "done":
+    if not state:
         return
     name = event["hook_event_name"]
+    if name == "Stop" and state["status"] in ("done", "failed") and not state.get("question"):
+        state["question"] = question_of(event)[1][:20_000]
+        return save_state(state)
+    if state["status"] == "done":
+        return
     if name == "UserPromptSubmit" or name == "PostToolUse":
         if state["status"] != "working":
             set_status(state, "working")
@@ -683,13 +716,8 @@ def cmd_hook():
     latest = max((log.last_assistant or 0 for log, _ in lead_logs(state)), default=0)
     if effective(state, latest)["status"] == "waiting":
         return
-    if name == "PreToolUse":
-        message = "Approve the plan" if event.get("tool_name") == "ExitPlanMode" else "Answer a question"
-    elif name == "Notification":
-        message = event.get("message") or "Permission needed"
-    else:
-        message = "Waiting for your answer"
-    alert(state, "waiting", f"{message} (in Claude Code)")
+    message, question = question_of(event)
+    alert(state, "waiting", message[:200], question)
 
 
 def main(args):

@@ -113,6 +113,22 @@ class SquadTest(unittest.TestCase):
         self.hook("UserPromptSubmit")
         self.assertEqual(squad.load_state(SESSION)["status"], "working")
 
+    def test_alert_carries_the_question_and_a_link_to_the_session(self):
+        self.state["host"] = "local_12-ab"
+        squad.save_state(self.state)
+        self.hook("Stop", background_tasks=[], last_assistant_message="Here is the opinion.\n\n**Do you approve the plan?**")
+        self.assertEqual(self.alerts, [("waiting", "Do you approve the plan?")])
+        run = squad.snapshot(SESSION)
+        self.assertIn("Here is the opinion.", run["question"])
+        self.assertEqual(run["answer_url"], "claude://code/needs-input?session=local_12-ab")
+        self.assertIsNone(squad.answer_url({"host": "x&y"}))
+
+    def test_question_with_options(self):
+        self.hook("PreToolUse", tool_name="AskUserQuestion", tool_input={"questions": [
+            {"question": "Which one?", "options": [{"label": "A", "description": "first"}]}]})
+        self.assertEqual(self.alerts, [("waiting", "Which one?")])
+        self.assertIn("**A:** first", squad.load_state(SESSION)["question"])
+
     def test_no_alert_after_done(self):
         squad.cmd_finish(SESSION, "done", "ok")
         self.hook("Stop", background_tasks=[])

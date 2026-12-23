@@ -33,6 +33,8 @@ nav button[aria-selected=true] { background: var(--raised); color: var(--ink); f
 #now p { margin-top: 10px; font-size: 17px; color: var(--soft) }
 #now.waiting { background: var(--warn); color: var(--on-field) } #now.failed { background: var(--bad); color: var(--on-field) } #now.done { background: var(--good); color: var(--on-field) }
 #now:not(.working) :is(p, dt) { color: inherit }
+#answer { display: inline-block; margin-top: 18px; padding: 11px 20px; border-radius: var(--radius); background: var(--on-field); color: var(--ink); font-weight: 600; text-decoration: none; transition: transform 140ms var(--ease-out) } #answer[hidden] { display: none } #answer:active { transform: scale(.97) }
+#question { margin-bottom: 16px; max-height: 60vh; overflow: auto } #question[hidden] { display: none }
 dl { display: flex; gap: 12px 36px; align-items: end; flex-wrap: wrap } dt { font-size: 14px; color: var(--soft) }
 dd { font-size: 26px; font-weight: 600; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums } .cost dd { font-size: clamp(44px, 4.4vw, 76px); letter-spacing: -.045em; line-height: .95 }
 
@@ -76,7 +78,8 @@ dialog::backdrop { background: #000a }
   </nav>
   <select id="runs" aria-label="Choose a run" style="max-width:420px"></select>
 </header>
-<section id="now" class="working" aria-label="Where things stand"><div role="status"><h1 id="headline">Loading</h1><p id="detail"></p></div><dl id="figures"></dl></section>
+<section id="now" class="working" aria-label="Where things stand"><div role="status"><h1 id="headline">Loading</h1><p id="detail" dir="auto"></p><a id="answer" hidden>Answer in Claude</a></div><dl id="figures"></dl></section>
+<section class="panel" id="question" tabindex="0" aria-label="Message from the squad" hidden></section>
 <main id="view" role="tabpanel" tabindex="-1"></main>
 <dialog id="report" aria-labelledby="report-name">
   <div class="row"><h2 class="grow" id="report-name" style="margin:0"></h2><button id="close">Close</button></div>
@@ -191,6 +194,11 @@ function render() {
   $('now').className = run.status
   if ($('headline').textContent !== head) $('headline').textContent = head
   $('detail').textContent = detail
+  $('answer').hidden = !run.answer_url || run.status === 'working'
+  if (run.answer_url) $('answer').href = run.answer_url
+  $('answer').textContent = run.status === 'done' ? 'Open in Claude' : 'Answer in Claude'
+  $('question').hidden = !run.question || tab !== 'overview'
+  if ($('question').dataset.text !== run.question) { $('question').dataset.text = run.question; $('question').innerHTML = markdown(run.question) }
   document.title = `${{ waiting: 'Needs you: ', failed: 'Failed: ', done: 'Finished: ' }[run.status] || ''}${run.title}`
   const passed = run.parts.filter(p => p.status === 'passed').length
   $('figures').innerHTML = [['Time', span(run.started, run.ended)], ['Parts passed', run.parts.length ? `${passed} of ${run.parts.length}` : 'None yet'], ['Rounds', run.parts.reduce((n, p) => n + p.rounds.length, 0)], ['Agents', run.processes.length], ['New tokens', count(run.total.tokens)], ['Re-read from cache', count(run.total.cache_read)], ['Feature cost, estimated', money(run.total.cost)]]
