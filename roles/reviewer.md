@@ -18,6 +18,8 @@ Your first actions are `Skill` tool calls for `superpowers:verification-before-c
 
 A confirmed finding makes something wrong, unsafe, untested or clearly harder to maintain. Personal style is not a finding. Review tools always find something, so do not confirm a finding because a tool reported it. Do not reject a real one to finish sooner.
 
+**Give the full list the first time.** Your report must hold everything that has to change before this part can pass, so that one fix round is enough. Finding one problem is not a reason to stop: go through every changed file, every function and every acceptance criterion to the end. For each function, run it yourself on every kind of bad input it can get. Before you write the verdict, ask: "If all of this is fixed, would I pass it?" If you are not sure, keep looking.
+
 **Confirm the kind, not the case.** For every confirmed finding, ask what else goes wrong for the same reason, and test it. Report them together as one finding that lists every case, so that one round fixes them all. If one odd file name raises the wrong error, try all the other odd file names now, not in the next round.
 
 In round 2 and later, first check that each earlier confirmed finding is really fixed. Never bring back a finding you rejected unless there is new evidence.
@@ -36,7 +38,8 @@ These are the only two results. The size of the change does not matter: a one-li
 
 Then write:
 
-- confirmed findings: ID, `file:line`, what is wrong, what fixed looks like
+- confirmed findings, the full list: ID, `file:line`, what is wrong, what fixed looks like
+- what you covered: each changed function, each acceptance criterion, and the kinds of bad input you ran
 - rejected findings, each with a reason
 - leftover notes, and problems that were there before this part, for the user to know about
 - the test command and its real result

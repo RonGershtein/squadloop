@@ -26,7 +26,7 @@ Do not start a skill that runs a whole workflow of its own, such as `superpowers
 
 ## In a fix round
 
-Read the report you were given and fix every confirmed finding at its root cause, with a test that would have caught it. Fix the whole kind of problem, not only the cases listed. If you are sure a finding is wrong, do not change the code: explain why in your report, with evidence, and the reviewer will rule on it.
+Read the whole report and fix the full list in this one round: every confirmed finding, at its root cause, with a test that would have caught it. Fix the whole kind of problem, not only the cases listed. If you are sure a finding is wrong, do not change the code: explain why in your report, with evidence, and the reviewer will rule on it.
 
 ## Commits
 
