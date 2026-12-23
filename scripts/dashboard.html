@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Squad</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: dark;
+  --ground: #101314; --panel: #191d1f; --raised: #252a2d; --ink: #f1f3f2; --soft: #a8b0b3;
+  --live: #a6d4ff; --on-live: #0b2238; --good: #7ddb93; --good-field: #17301f;
+  --warn: #ffc857; --warn-field: #3a2d10; --bad: #ff8a80; --bad-field: #43191a; --on-field: #14110a;
+  --radius: 4px; --ease-out: cubic-bezier(.23, 1, .32, 1); --ease-drawer: cubic-bezier(.32, .72, 0, 1);
+}
+* { box-sizing: border-box; margin: 0 }
+body { background: var(--ground); color: var(--ink); font: 16px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; padding: 20px 28px 40px }
+h2 { font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; margin-bottom: 16px }
+h3 { font-size: 16px; font-weight: 600 }
+button, select { font: inherit; color: var(--ink); background: var(--raised); border: 0; border-radius: var(--radius); padding: 8px 14px; min-height: 40px }
+button { cursor: pointer; transition: transform 140ms var(--ease-out), background-color 140ms ease }
+button:active { transform: scale(.97) }
+@media (hover: hover) and (pointer: fine) { button:hover, select:hover { background: #30373a } }
+:focus-visible { outline: 2px solid var(--live); outline-offset: 2px }
+.soft { color: var(--soft) } .small { font-size: 14px } .num { font-variant-numeric: tabular-nums } .r { text-align: right }
+.row { display: flex; align-items: center; gap: 12px } .grow { flex: 1; min-width: 0 } .wrap { flex-wrap: wrap }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+nav { display: flex; gap: 4px; flex-wrap: wrap } nav button { background: none; color: var(--soft) }
+nav button[aria-selected=true] { background: var(--raised); color: var(--ink); font-weight: 600 }
+
+#now { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px 56px; align-items: end; margin: 20px 0; padding: 26px 28px; border-radius: var(--radius); background: var(--panel); transition: background-color 220ms ease, color 220ms ease }
+#now h1 { font-size: clamp(28px, 2.9vw, 52px); font-weight: 600; line-height: 1.08; letter-spacing: -.03em; text-wrap: balance; overflow-wrap: anywhere }
+#now p { margin-top: 10px; font-size: 17px; color: var(--soft) }
+#now.waiting { background: var(--warn); color: var(--on-field) } #now.failed { background: var(--bad); color: var(--on-field) } #now.done { background: var(--good); color: var(--on-field) }
+#now:not(.working) :is(p, dt) { color: inherit }
+dl { display: flex; gap: 12px 36px; align-items: end; flex-wrap: wrap } dt { font-size: 14px; color: var(--soft) }
+dd { font-size: 26px; font-weight: 600; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums } .cost dd { font-size: clamp(44px, 4.4vw, 76px); letter-spacing: -.045em; line-height: .95 }
+
+.over { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 640px), 1fr)); gap: 16px; align-items: start }
+.stack { display: grid; gap: 16px } .panel { background: var(--panel); border-radius: var(--radius); padding: 22px 24px; min-width: 0 }
+@media (max-width: 1250px) { .over { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) } .over > :last-child { grid-column: 1 / -1 } #now { grid-template-columns: 1fr } }
+
+.part + .part { margin-top: 32px }
+.loop { display: grid; grid-template-columns: 76px repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 10px; align-items: center }
+.step { border-radius: var(--radius); padding: 12px 14px; background: var(--raised); color: var(--soft); font-weight: 600; line-height: 1.35 } .step small { display: block; font-size: 14px; font-weight: 400 }
+.step.running { background: var(--live); color: var(--on-live) } .step.done, .step.pass { background: var(--good-field); color: var(--good) }
+.step.changes { background: var(--warn-field); color: var(--warn) } .step.next { background: none; font-weight: 400 }
+.tag { display: inline-block; font-size: 14px; white-space: nowrap; color: var(--soft) }
+.tag.running, .tag.active { color: var(--live) } .tag.pass, .tag.passed, .tag.done { color: var(--good) } .tag.changes, .tag.you { color: var(--warn) } .tag.failed { color: var(--bad) }
+.tag.running::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: currentColor; animation: pulse 1.6s ease-in-out infinite }
+@keyframes pulse { 50% { opacity: .3 } }
+.list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px } #events { gap: 10px; max-height: max(260px, calc(100vh - 690px)); overflow: auto; scrollbar-color: #465055 transparent }
+.bars { display: grid; grid-template-columns: max-content minmax(40px, 1fr) max-content max-content; gap: 12px 14px; align-items: center }
+.bar { height: 12px; border-radius: 0 var(--radius) var(--radius) 0; background: var(--live); min-width: 2px }
+.scroll { overflow: auto } table { width: 100%; border-collapse: collapse; font-size: 15px }
+th { text-align: left; font-weight: 400; font-size: 14px; color: var(--soft); padding: 0 16px 10px 0; white-space: nowrap } td { padding: 10px 16px 10px 0 } th.r { text-align: right }
+tbody tr { transition: background-color 120ms ease } @media (hover: hover) { tbody tr:hover { background: var(--raised) } }
+
+.doc { max-width: 78ch; margin-inline: auto; overflow-wrap: anywhere } .doc > * + * { margin-top: 12px } .doc > :first-child { margin-top: 0 !important } .doc th { text-align: start } .doc h2 { margin: 32px 0 0 } .doc h3 { margin-top: 24px } .doc ul { padding-inline-start: 20px } .doc li + li { margin-top: 6px }
+.doc pre { background: var(--ground); border-radius: var(--radius); padding: 14px 16px; white-space: pre-wrap } code, pre { font: 14.5px/1.6 "Cascadia Mono", Consolas, ui-monospace, monospace }
+dialog { margin: 0 0 0 auto; height: 100dvh; max-height: none; width: min(860px, 94vw); border: 0; background: var(--panel); color: var(--ink); padding: 24px 28px; transform: translateX(100%); transition: transform 180ms var(--ease-out), display 180ms allow-discrete, overlay 180ms allow-discrete }
+dialog[open] { transform: none; transition-duration: 260ms; transition-timing-function: var(--ease-drawer); @starting-style { transform: translateX(100%) } }
+dialog::backdrop { background: #000a }
+@media (prefers-reduced-motion: reduce) { .tag.running::before { animation: none } dialog, button { transition: none } button:active { transform: none } }
+</style>
+</head>
+<body>
+<header class="row wrap">
+  <nav role="tablist" aria-label="Views" class="grow">
+    <button role="tab" id="t-overview" aria-controls="view">Overview</button>
+    <button role="tab" id="t-processes" aria-controls="view">Processes</button>
+    <button role="tab" id="t-waiting" aria-controls="view">Waiting</button>
+    <button role="tab" id="t-money" aria-controls="view">Money</button>
+    <button role="tab" id="t-improve" aria-controls="view">Improvements</button>
+  </nav>
+  <select id="runs" aria-label="Choose a run" style="max-width:420px"></select>
+</header>
+<section id="now" class="working" aria-label="Where things stand"><div role="status"><h1 id="headline">Loading</h1><p id="detail"></p></div><dl id="figures"></dl></section>
+<main id="view" role="tabpanel" tabindex="-1"></main>
+<dialog id="report" aria-labelledby="report-name">
+  <div class="row"><h2 class="grow" id="report-name" style="margin:0"></h2><button id="close">Close</button></div>
+  <div id="report-text" style="margin-top:20px"></div>
+</dialog>
+<script>
+const $ = id => document.getElementById(id)
+const STEPS = ['coder', 'tester', 'reviewer', 'security']
+const TABS = ['overview', 'processes', 'waiting', 'money', 'improve']
+const WORDS = { running: 'Running', done: 'Done', pass: 'Passed', passed: 'Passed', changes: 'Changes needed', active: 'In progress', waiting: 'Waiting' }
+let session = new URLSearchParams(location.search).get('s') || '', tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview'
+let run = null, seen = '', skew = 0, offline = false, lessons = ''
+
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
+const cap = text => text.charAt(0).toUpperCase() + text.slice(1)
+const money = n => n > 0 && n < 0.01 ? '<$0.01' : '$' + n.toFixed(2)
+const count = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n)
+const clock = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, p = n => String(n).padStart(2, '0'); return h ? `${h}:${p(m)}:${p(s % 60)}` : `${m}:${p(s % 60)}` }
+const time = at => new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const span = (start, end) => `<span class="num" data-start="${start}" ${end ? `data-end="${end}"` : ''}></span>`
+const tag = (state, text = WORDS[state]) => `<span class="tag ${state}">${esc(text)}</span>`
+const model = p => p.models.map(m => m.replace('claude-', '')).join(', ')
+const result = p => p.running ? tag('running') : p.verdict ? tag(p.verdict.toLowerCase()) : tag('done')
+const reportUrl = name => `/report?s=${encodeURIComponent(run.session)}&f=${encodeURIComponent(name)}`
+
+function tick() {
+  const now = Date.now() / 1000 + skew
+  document.querySelectorAll('[data-start]').forEach(e => { e.textContent = clock((+e.dataset.end || now) - e.dataset.start) })
+}
+
+// The reports are written by agents, so everything is escaped before any markup is added.
+function markdown(text) {
+  const inline = s => esc(s).replace(/`([^`]+)`/g, '<code dir="ltr">$1</code>').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+  const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim())
+  const out = [], lines = text.replace(/\r/g, '').split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i], head = line.match(/^(#{1,6})\s+(.*)/)
+    if (/^\s*```/.test(line)) { const code = []; while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]); out.push(`<pre dir="ltr">${esc(code.join('\n'))}</pre>`) }
+    else if (head) { const h = head[1].length < 3 ? 'h2' : 'h3'; out.push(`<${h}>${inline(head[2])}</${h}>`) }
+    else if (/^\s*([-*]|\d+\.)\s/.test(line)) { const items = []; while (i < lines.length && /^\s*([-*]|\d+\.)\s/.test(lines[i])) items.push(`<li>${inline(lines[i++].replace(/^\s*([-*]|\d+\.)\s+/, ''))}</li>`); i--; out.push(`<ul>${items.join('')}</ul>`) }
+    else if (/^\s*\|/.test(line)) { const rows = []; while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(cells(lines[i++])); i--; out.push(`<table>${rows.filter(r => !r.every(c => /^:?-+:?$/.test(c))).map((r, n) => `<tr>${r.map(c => n ? `<td>${inline(c)}</td>` : `<th>${inline(c)}</th>`).join('')}</tr>`).join('')}</table>`) }
+    else if (line.trim()) out.push(`<p>${inline(line)}</p>`)
+  }
+  const rtl = (text.match(/[\u0590-\u08ff]/g) || []).length > text.length / 8
+  return `<div class="doc" dir="${rtl ? 'rtl' : 'ltr'}">${out.join('')}</div>`
+}
+
+function headline() {
+  if (run.status === 'waiting') return ['The squad needs you', run.message]
+  if (run.status === 'failed') return ['Failed. The squad needs you', run.message]
+  if (run.status === 'done') return ['Finished', run.message]
+  const live = run.processes.filter(p => p.running && !p.parent).at(-1)
+  if (!live) return ['The lead is working', run.queue[0] ? `Next: ${run.queue[0].what}` : '']
+  const who = live.role === 'other' ? live.label : live.role
+  return [`${live.role === 'other' ? '' : 'The '}${who} is working${live.part ? ` on part ${live.part}` : ''}`, live.round ? `Round ${live.round} of max ${run.max_rounds}` : '']
+}
+
+function step(state, name, over) {
+  if (!state) return `<div class="step next">${cap(name)}<small>${over ? 'Not reached' : 'Waiting'}</small></div>`
+  return `<div class="step ${state.state}">${cap(name)}<small>${WORDS[state.state]}, ${span(state.start, state.end)}</small></div>`
+}
+
+function parts() {
+  if (!run.parts.length) return '<h2>The loop</h2><p class="soft">The plan critic goes first. The parts show up here once you approve the plan.</p>'
+  return run.parts.map(p => `<section class="part"><div class="row wrap"><h2 class="grow" style="margin:0">Part ${p.n}: ${esc(p.title)}</h2>
+    ${p.rounds.length ? `<span class="soft small num">${money(p.cost)}, ${count(p.tokens)} tokens</span>` : ''}${tag(p.status)}</div>
+    ${p.rounds.map(r => { const over = Object.values(r.steps).some(x => x.state === 'changes'); return `<div class="loop"><span class="soft small">Round ${r.n}</span>${STEPS.map(s => step(r.steps[s], s, over)).join('')}</div>` }).join('')}</section>`).join('')
+}
+
+function bars(rows) {
+  const top = Math.max(...rows.map(r => r.cost), 0.0001)
+  return `<div class="bars">${rows.map(r => `<span>${esc(cap(r.name))}</span><div title="${esc(r.name)}: ${money(r.cost)}, ${count(r.tokens)} tokens"><div class="bar" style="width:${r.cost / top * 100}%"></div></div>
+    <span class="num r">${money(r.cost)}</span><span class="num r soft small">${count(r.tokens)}</span>`).join('')}</div>`
+}
+
+const queue = rows => `<div class="list">${rows.map(q => `<div class="row"><div class="grow"><div>${esc(cap(q.what))}</div><div class="soft small">${q.you ? cap(esc(q.when)) : `Starts when ${esc(q.when)}`}</div></div>${q.you ? tag('you', 'You') : ''}</div>`).join('') || '<p class="soft">Nothing is waiting.</p>'}</div>`
+
+const VIEWS = {
+  overview() {
+    const live = run.processes.filter(p => p.running)
+    const marks = { changes: tag('changes', 'Back to coder'), pass: tag('pass'), waiting: tag('you', 'You'), failed: tag('failed', 'Failed'), done: tag('done') }
+    return `<div class="over"><section class="panel">${parts()}</section>
+      <div class="stack"><section class="panel"><h2>Running now</h2><div class="list">${live.map(p => `<div><div class="row"><h3 class="grow clip">${esc(p.label)}</h3>${span(p.start)}</div>
+        <div class="soft small clip" title="${esc(p.action)}">${esc(p.action || 'Starting')}</div><div class="soft small num">${[esc(model(p)), `${count(p.tokens)} tokens`, money(p.cost)].filter(Boolean).join(', ')}</div></div>`).join('') || '<p class="soft">No agent is running.</p>'}</div></section>
+        <section class="panel"><h2>Up next</h2>${queue(run.queue.slice(0, 5))}</section></div>
+      <div class="stack"><section class="panel"><h2>Cost by role</h2>${bars(run.roles)}</section>
+        <section class="panel"><h2>Activity</h2><div class="list small" id="events" tabindex="0" aria-label="Activity">${run.events.map(e => `<div class="row" style="align-items:baseline"><span class="soft num">${time(e.at)}</span><span class="grow">${esc(e.text)}</span>${marks[e.kind] || ''}</div>`).join('')}</div></section></div></div>`
+  },
+  processes() {
+    const ordered = run.processes.filter(p => !p.parent).reverse().flatMap(p => [p, ...run.processes.filter(c => c.parent === p.id)])
+    const rest = run.processes.filter(p => !ordered.includes(p))
+    return `<section class="panel scroll">${run.processes.length ? `<table><thead><tr><th>Process</th><th>Status</th><th>Last action</th><th>Model</th><th class="r">Started</th><th class="r">Time</th><th class="r">Output</th><th class="r">Tokens</th><th class="r">Cost</th><th>Report</th></tr></thead><tbody>
+      ${[...ordered, ...rest].map(p => `<tr><td style="${p.parent ? 'padding-left:24px' : 'font-weight:600'}">${esc(p.label)}</td><td>${result(p)}</td><td class="soft clip" style="max-width:380px" title="${esc(p.action)}">${esc(p.action)}</td><td>${esc(model(p))}</td><td class="r num">${time(p.start)}</td><td class="r">${span(p.start, p.end)}</td>
+      <td class="r num">${count(p.output)}</td><td class="r num">${count(p.tokens)}</td><td class="r num">${money(p.cost)}</td><td>${p.report ? `<button data-report="${esc(p.report)}">Open</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="soft">No agent has started yet.</p>'}</section>`
+  },
+  waiting: () => `<section class="panel" style="max-width:900px"><h2>In line, in order</h2>${queue(run.queue)}</section>`,
+  money() {
+    const t = run.total, left = k => t[k] - run.parts.reduce((n, p) => n + p[k], 0)
+    const partRows = [{ name: 'Plan, lead and wrap-up', cost: left('cost'), tokens: left('tokens') }, ...run.parts.map(p => ({ name: `Part ${p.n}: ${p.title}`, cost: p.cost, tokens: p.tokens }))]
+    const models = Object.entries(t.models).map(([name, m]) => ({ name: name.replace('claude-', ''), ...m })).sort((a, b) => b.cost - a.cost)
+    const kinds = [['Fresh input', t.input], ['Written to cache', t.cache_write], ['Read from cache', t.cache_read], ['Output', t.output]]
+    return `<div class="two"><section class="panel"><h2>By role</h2>${bars(run.roles)}</section><section class="panel"><h2>By part</h2>${bars(partRows)}</section>
+      <section class="panel"><h2>By model</h2>${bars(models)}</section><section class="panel"><h2>Kinds of tokens</h2><table>${kinds.map(([n, v]) => `<tr><td>${n}</td><td class="r num">${count(v)}</td><td class="r num soft">${t.tokens ? (v / t.tokens * 100).toFixed(1) : 0}%</td></tr>`).join('')}</table></section></div>
+      <p class="soft small" style="margin-top:16px">Estimated from public API list prices. With a Claude subscription this is not what you are billed.${t.unpriced ? ` ${count(t.unpriced)} tokens come from a model without a known price and are not in the cost.` : ''}</p>`
+  },
+  improve: () => `<section class="panel">${lessons ? markdown(lessons) : '<h2>Improvement report</h2><p class="soft">Written at the end of the run: what the reviewer found, how it was fixed, and what to add to CLAUDE.md so it does not come back.</p>'}</section>`,
+}
+
+function render() {
+  if (!run) { $('headline').textContent = 'No squad runs yet'; $('detail').textContent = 'Type /ron-team-squad in Claude Code to start one.'; return }
+  const [head, detail] = headline()
+  $('now').className = run.status
+  if ($('headline').textContent !== head) $('headline').textContent = head
+  $('detail').textContent = detail
+  document.title = `${{ waiting: 'Needs you: ', failed: 'Failed: ', done: 'Finished: ' }[run.status] || ''}${run.title}`
+  const passed = run.parts.filter(p => p.status === 'passed').length
+  $('figures').innerHTML = [['Time', span(run.started, run.ended)], ['Parts passed', run.parts.length ? `${passed} of ${run.parts.length}` : 'None yet'], ['Rounds', run.parts.reduce((n, p) => n + p.rounds.length, 0)], ['Agents', run.processes.length], ['Tokens', count(run.total.tokens)], ['Feature cost, estimated', money(run.total.cost)]]
+    .map(([k, v], i) => `<div class="${i === 5 ? 'cost' : ''}"><dt>${k}</dt><dd>${v}</dd></div>`).join('')
+  TABS.forEach(t => { $('t-' + t).setAttribute('aria-selected', t === tab); $('t-' + t).tabIndex = t === tab ? 0 : -1 })
+  $('t-processes').textContent = `Processes (${run.processes.length})`
+  $('t-waiting').textContent = `Waiting (${run.queue.length})`
+  $('view').setAttribute('aria-labelledby', 't-' + tab)
+  const scroll = $('events')?.scrollTop
+  $('view').innerHTML = VIEWS[tab]()
+  if (scroll && $('events')) $('events').scrollTop = scroll
+  tick()
+}
+
+async function poll() {
+  try {
+    const data = await (await fetch('/api?s=' + encodeURIComponent(session))).json()
+    if (data.run) skew = data.run.now - Date.now() / 1000
+    const fresh = JSON.stringify({ ...data, run: { ...data.run, now: 0 } })
+    if (fresh !== seen || offline) {
+      seen = fresh; run = data.run; offline = false
+      lessons = run?.improvements ? await (await fetch(reportUrl('improvement-report.md'))).text() : ''
+      $('runs').innerHTML = data.runs.map(r => `<option value="${esc(r.session)}" ${r.session === run?.session ? 'selected' : ''}>${esc(r.title)}, ${esc(new Date(r.started * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }))}</option>`).join('')
+      render()
+    }
+  } catch {
+    offline = true
+    $('now').className = 'failed'
+    $('headline').textContent = 'The dashboard lost its server'
+    $('detail').textContent = 'The squad itself may still be running. Check Claude Code.'
+  }
+}
+
+function open(name) { tab = name; history.replaceState(null, '', '#' + name); render() }
+TABS.forEach((name, i) => {
+  $('t-' + name).onclick = () => open(name)
+  $('t-' + name).onkeydown = e => { const move = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (move) { const next = TABS[(i + move + TABS.length) % TABS.length]; open(next); $('t-' + next).focus() } }
+})
+$('runs').onchange = e => { session = e.target.value; history.replaceState(null, '', '?s=' + session + location.hash); poll() }
+$('view').onclick = async e => {
+  const name = e.target.dataset.report
+  if (!name) return
+  const reply = await fetch(reportUrl(name))
+  $('report-name').textContent = name
+  $('report-text').innerHTML = reply.ok ? markdown(await reply.text()) : '<p>This report could not be read.</p>'
+  $('report').showModal()
+}
+$('close').onclick = () => $('report').close()
+$('report').onclick = e => { if (e.target === $('report')) $('report').close() }
+poll(); setInterval(poll, 2000); setInterval(tick, 1000)
+</script>
+</body>
+</html>

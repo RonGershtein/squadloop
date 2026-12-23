@@ -1,0 +1,130 @@
+"""Run with: python3 scripts/test_squad.py"""
+import json
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import squad
+
+SESSION = "11111111-aaaa"
+
+
+def stamp(at):
+    return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(at))
+
+
+def reply(at, id_, output=100, model="claude-sonnet-5-6", stop=None, **usage):
+    return {"type": "assistant", "timestamp": stamp(at), "message": {
+        "id": id_, "model": model, "stop_reason": stop, "content": [],
+        "usage": {"input_tokens": 10, "output_tokens": output, **usage}}}
+
+
+class SquadTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        squad.HOME, squad.PROJECTS = root / "home", root / "projects"
+        squad.CACHE.clear()
+        self.alerts = []
+        squad.notify = lambda kind, state: self.alerts.append((kind, state["message"]))
+        self.workspace = root / "work"
+        self.workspace.mkdir()
+        self.logs = squad.PROJECTS / "repo"
+        (self.logs / SESSION / "subagents").mkdir(parents=True)
+        self.start = time.time() - 1000
+        self.state = {"session": SESSION, "started": self.start, "title": "Notes", "repo": "/r", "branch": "b",
+                      "workspace": str(self.workspace), "log": []}
+        squad.set_status(self.state, "working")
+        self.write(self.logs / f"{SESSION}.jsonl", [reply(self.start - 50, "before", 999), reply(self.start + 1, "lead")])
+
+    def write(self, path, entries):
+        with open(path, "a") as f:
+            f.writelines(json.dumps(e) + "\n" for e in entries)
+
+    def agent(self, id_, label, at, finished=True, **meta):
+        base = self.logs / SESSION / "subagents" / f"agent-{id_}"
+        Path(f"{base}.meta.json").write_text(json.dumps({"description": label, "finished": finished, **meta}))
+        self.write(f"{base}.jsonl", [reply(self.start + at, id_)])
+
+    def report(self, name, verdict):
+        (self.workspace / name).write_text(f"text\nVERDICT: {verdict}\n")
+
+    def hook(self, name, **event):
+        squad.sys.stdin = __import__("io").StringIO(json.dumps({"session_id": SESSION, "hook_event_name": name, **event}))
+        squad.cmd_hook()
+
+    def test_usage_counts_each_response_once_and_prices_cache(self):
+        path = self.logs / "x.jsonl"
+        self.write(path, [reply(1, "m", 1), reply(1, "m", 1_000_000, cache_creation_input_tokens=300_000,
+                          cache_read_input_tokens=1_000_000, cache_creation={"ephemeral_1h_input_tokens": 100_000})])
+        used = squad.usage_of(squad.transcript(path).messages.values())
+        self.assertAlmostEqual(used["cost"], 10 + 0.2 * 2.5 + 0.1 * 4 + 0.1 + 10 * 2 / 1e6)
+
+    def test_unknown_model_is_reported_not_guessed(self):
+        used = squad.usage_of([(1, "claude-new-9", {"output_tokens": 5})])
+        self.assertEqual((used["cost"], used["unpriced"]), (0, 5))
+
+    def test_partial_last_line_is_read_later(self):
+        path, line = self.logs / "y.jsonl", json.dumps(reply(1, "m"))
+        path.write_text(line[:20])
+        self.assertEqual(squad.transcript(path).messages, {})
+        with open(path, "a") as f:
+            f.write(line[20:] + "\n")
+        self.assertEqual(len(squad.transcript(path).messages), 1)
+
+    def test_labels(self):
+        self.assertEqual(squad.parse_label("P2 R3 tester"), ("tester", 2, 3))
+        self.assertEqual(squad.parse_label("Tester for part 1 round 2"), ("tester", 1, 2))
+        self.assertEqual(squad.parse_label("Plan critic"), ("critic", None, None))
+
+    def test_loop_goes_back_to_the_coder(self):
+        (self.workspace / "part-1.md").write_text("# Part 1: Read notes\n")
+        (self.workspace / "part-2.md").write_text("# Part 2: Search\n")
+        for at, role in enumerate(["coder", "tester", "reviewer"], 10):
+            self.agent(role, f"P1 R1 {role}", at)
+        self.agent("helper", None, 11, parentAgentId="tester")
+        self.report("part-1-r1-reviewer.md", "CHANGES")
+        run = squad.snapshot(SESSION)
+        self.assertEqual([p["title"] for p in run["parts"]], ["Read notes", "Search"])
+        self.assertEqual(run["queue"][0]["what"], "Part 1, round 2: coder")
+        self.assertEqual(run["queue"][-3]["when"], "part 1 passes")
+        self.assertEqual({r["name"] for r in run["roles"]}, {"lead", "coder", "tester", "reviewer"})
+        self.assertEqual(run["total"]["output"], 500)
+
+    def test_part_passes_only_with_reviewer_and_security(self):
+        self.agent("a", "P1 R1 reviewer", 10)
+        self.report("part-1-r1-reviewer.md", "PASS")
+        self.assertEqual(squad.snapshot(SESSION)["parts"][0]["status"], "active")
+        self.agent("b", "P1 R1 security", 11)
+        self.report("part-1-r1-security.md", "PASS")
+        self.assertEqual(squad.snapshot(SESSION)["parts"][0]["status"], "passed")
+
+    def test_stop_alerts_once_and_only_when_nothing_runs(self):
+        self.hook("Stop", background_tasks=[{"id": "1"}])
+        self.assertEqual(self.alerts, [])
+        self.hook("Stop", background_tasks=[])
+        self.hook("Notification", message="again")
+        self.assertEqual(len(self.alerts), 1)
+        self.hook("UserPromptSubmit")
+        self.assertEqual(squad.load_state(SESSION)["status"], "working")
+
+    def test_no_alert_after_done(self):
+        squad.cmd_finish(SESSION, "done", "ok")
+        self.hook("Stop", background_tasks=[])
+        self.assertEqual(self.alerts, [("done", "ok")])
+
+    def test_alert_text_cannot_reach_powershell(self):
+        script = squad.windows_alert_script("waiting", "t", "'; calc; $(calc) \u05e9", "C:\\a.wav", "http://localhost/")
+        self.assertNotIn("calc", script)
+
+    def test_session_id_cannot_leave_the_folder(self):
+        with self.assertRaises(ValueError):
+            squad.state_path("../x")
+
+
+if __name__ == "__main__":
+    unittest.main()
