@@ -46,10 +46,21 @@ When a run ends, also when it fails, the coach writes an improvement report: wha
 It opens in your browser as soon as the squad starts.
 
 - **Overview:** the loop of every part, what runs now, what comes next, cost by role and recent activity
+- **Team:** a pixel office with every Claude Code job on your computer
 - **Processes:** every agent with its model, time, tokens, cost and full report
 - **Waiting:** what is in line, and what has to happen before it starts
 - **Money:** cost by role, part and model
 - **Improvements:** the improvement report
+
+### Watch the team work
+
+![The Team tab: every job is a room, every agent a character at a desk](docs/team.png)
+
+Every Claude Code session that was active in the last hour gets a room, not only squad runs. Each agent sits at a desk, and its screen lights up while it works. You see what each one is doing, who sent work back, and which job is waiting for you. Click the name of a squad run to open it.
+
+The office is the engine of [pixel-agents](https://github.com/pixel-agents-hq/pixel-agents), used under its MIT license. It costs no tokens. (The picture shows sample jobs.)
+
+### Alerts
 
 You get a pop-up with its own sound when:
 
@@ -110,7 +121,13 @@ The squad uses these skills when they are installed. Without them it follows its
 
 ## Platforms
 
-Tested on Windows with WSL. macOS and Linux alerts are written but have not been tested yet.
+| | Pop-up | Button that opens the waiting session |
+|---|---|---|
+| **Windows with WSL** | Windows notification | yes |
+| **macOS** | dialog (a banner when the squad is finished) | yes |
+| **Linux** | desktop notification, needs `notify-send` | with `notify-send` 0.8 or newer |
+
+Every change is tested on Linux, macOS and Windows by [GitHub Actions](.github/workflows/test.yml): the server, the hook, the sounds and the alert scripts. The pop-ups themselves have been seen on Windows only, so please open an issue if one misbehaves on your system. On Windows without WSL, the `python3` command has to exist.
 
 ## Make it yours
 
@@ -119,10 +136,16 @@ SKILL.md                 the loop and its rules
 roles/                   one short file per agent
 scripts/squad.py         dashboard server, cost and alerts
 scripts/dashboard.html   the dashboard page
+scripts/office.js        the pixel office, built from office/
 ```
 
 Model prices are a small table at the top of `scripts/squad.py`. Run the tests with:
 
 ```bash
 python3 scripts/test_squad.py
+python3 scripts/test_live.py
 ```
+
+## License
+
+[MIT](LICENSE). The pixel office and its artwork come from other projects: see [THIRD_PARTY.md](THIRD_PARTY.md).

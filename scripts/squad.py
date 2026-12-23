@@ -35,8 +35,10 @@ SCRIPT = Path(__file__).resolve()
 PORTS = range(7717, 7727)
 LESSONS = "improvement-report.md"
 STEPS = ["coder", "tester", "reviewer", "security"]
+ROLES = ["critic", *STEPS, "coach"]
 MAX_ROUNDS = 5
 STUCK_AFTER = 15 * 60
+OFFICE_WINDOW = 3600
 IDLE_EXIT = 12 * 3600
 
 # USD per million tokens: input, 5m cache write, 1h cache write, cache read, output.
@@ -104,6 +106,7 @@ class Transcript:
         self.messages = {}
         self.first = self.last = self.last_assistant = None
         self.action, self.skill, self.ended = "", "", False
+        self.title = self.folder = self.entrypoint = ""
 
     def refresh(self):
         with open(self.path, "rb") as f:
@@ -119,6 +122,9 @@ class Transcript:
         return self
 
     def _add(self, entry):
+        self.title = entry.get("customTitle") or entry.get("aiTitle") or self.title
+        self.folder = self.folder or entry.get("cwd") or ""
+        self.entrypoint = self.entrypoint or entry.get("entrypoint") or ""
         if entry.get("type") not in ("user", "assistant"):
             return
         at = epoch(entry.get("timestamp"))
@@ -389,6 +395,93 @@ def snapshot(session):
     }
 
 
+def doing(action):
+    """'Edit: /a/b/notes.py' -> 'Editing notes.py'"""
+    tool, _, detail = action.partition(": ")
+    name = re.split(r"[/\\]", detail)[-1]
+    if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+        return f"Editing {name}"
+    if tool == "Read":
+        return f"Reading {name}"
+    if tool in ("Grep", "Glob"):
+        return "Searching the code"
+    if tool == "Bash":
+        return detail if detail[:1].isupper() else "Running a command"  # a description, not a raw command
+    if tool == "Skill":
+        return f"Using {detail}"
+    if tool in ("Agent", "Task"):
+        return f"Briefing an agent: {detail}"
+    if tool in ("WebFetch", "WebSearch"):
+        return "Browsing the web"
+    return "Using a tool" if tool.startswith("mcp__") else tool
+
+
+def person(key, role, label, state, action="", of=None):
+    working = state == "working"
+    return {"id": key, "role": role, "of": of, "label": label, "state": state,
+            "tool": action.split(":")[0] if working else "", "doing": doing(action) if working else ""}
+
+
+def squad_room(session):
+    run = snapshot(session)
+    top = [p for p in run["processes"] if not p["parent"]]
+    busy = any(p["running"] for p in top)
+    lead = {"waiting": "you", "failed": "failed", "done": "done"}.get(run["status"], "idle" if busy else "working")
+    log = next((log for log, _ in lead_logs({"session": session, "started": 0})), None)
+    people = [person("lead", "lead", "Lead", lead, log.action if log else "")]
+    for role in ROLES:
+        latest = next((p for p in reversed(top) if p["role"] == role), None)
+        if latest:
+            state = "working" if latest["running"] else (latest["verdict"] or "done").lower()
+            people.append(person(role, role, role.capitalize(), state, latest["action"]))
+        else:
+            people.append(person(role, role, role.capitalize(), "idle"))
+    people += [person(p["id"], "helper", p["label"], "working", p["action"], of=p["role"])
+               for p in run["processes"] if p["parent"] and p["running"] and p["role"] in ROLES]
+    return {"squad": True, "title": run["title"], "folder": Path(run["repo"]).name, "status": run["status"],
+            "parts": [p["status"] for p in run["parts"]], "cost": run["total"]["cost"], "people": people}
+
+
+def session_room(session, log, now):
+    agents = agents_of({"session": session, "started": 0, "status": "working"})
+    fresh = [a for a in agents.values() if now - (a["last"] or 0) < STUCK_AFTER]
+    running = [a for a in fresh if a["running"]]
+    busy = not log.ended and now - (log.last or 0) < STUCK_AFTER
+    lead = "working" if busy else "idle" if running else "you"
+    seated = running + sorted((a for a in fresh if not a["running"]), key=lambda a: a["last"], reverse=True)
+    names = {id(a): key for key, a in agents.items()}
+    people = [person("lead", "lead", "Claude", lead, log.action)]
+    people += [person(names[id(a)], a["role"] if a["role"] in ROLES else "helper", a["label"],
+                      "working" if a["running"] else "done", a["action"]) for a in seated[:7]]
+    cost = merge([usage_of(log.messages.values()), *(a["usage"] for a in agents.values())])["cost"]
+    folder = Path(log.folder).name
+    return {"squad": False, "title": log.title or folder or "Claude Code session", "folder": folder,
+            "status": "working" if busy or running else "waiting", "parts": [], "cost": cost, "people": people}
+
+
+def office():
+    """One room for every Claude Code session on this computer that was active in the last hour."""
+    now, rooms = time.time(), []
+    for path in PROJECTS.glob("*/*.jsonl"):
+        folder = path.with_suffix("") / "subagents"
+        try:
+            active = max([path.stat().st_mtime] + [p.stat().st_mtime for p in folder.glob("**/*.jsonl")])
+        except OSError:
+            continue
+        if now - active > OFFICE_WINDOW:
+            continue
+        log = transcript(path)
+        if not log.messages:
+            continue
+        state = load_state(path.stem) if re.fullmatch(r"[\w-]+", path.stem) else None
+        if not state and log.entrypoint.startswith("sdk"):
+            continue  # started by a script or a plugin, not by the user
+        room = squad_room(path.stem) if state else session_room(path.stem, log, now)
+        rooms.append({"id": path.stem, "active": active, **room})
+    order = {"failed": 0, "waiting": 1, "working": 1, "done": 2}
+    return sorted(rooms, key=lambda r: (not r["squad"], order.get(r["status"], 2), -r["active"]))[:12]
+
+
 def report_name(state, agent):
     if agent["parent"] or not state.get("workspace") or agent["role"] not in STEPS:
         return None
@@ -425,7 +518,38 @@ def sound_file(kind):
 
 
 def powershell():
-    return shutil.which("powershell.exe") or shutil.which("powershell")
+    """Windows itself, or the Windows side of WSL."""
+    return shutil.which("powershell.exe")
+
+
+# A dialog, because a macOS notification sent from a script cannot open a link.
+MAC_DIALOG = """on run a
+  activate
+  set answer to display dialog (item 2 of a) with title (item 1 of a) buttons {"Dismiss", item 3 of a} giving up after 3600
+  if button returned of answer is item 3 of a then open location (item 4 of a)
+end run"""
+MAC_BANNER = """on run a
+  display notification (item 2 of a) with title (item 1 of a)
+end run"""
+# Buttons need notify-send 0.8 or newer. Older versions show the same alert without one.
+LINUX_ALERT = """if notify-send --help 2>&1 | grep -q -- --action; then
+  picked=$(notify-send -u "$1" --action="open=$4" "$2" "$3")
+  if [ "$picked" = open ]; then xdg-open "$5"; fi
+else
+  notify-send -u "$1" "$2" "$3"
+fi"""
+
+
+def desktop_alerts(kind, title, text, sound, label, link, system=sys.platform, which=shutil.which):
+    """The commands that show and play an alert on macOS and Linux."""
+    if system == "darwin":
+        banner = ["osascript", "-e", MAC_BANNER, title, text]
+        return [banner if kind == "done" else ["osascript", "-e", MAC_DIALOG, title, text, label, link], ["afplay", sound]]
+    commands = []
+    if which("notify-send"):
+        commands.append(["sh", "-c", LINUX_ALERT, "sh", "normal" if kind == "done" else "critical", title, text, label, link])
+    player = next(filter(None, map(which, ("pw-play", "paplay", "aplay"))), None)
+    return commands + ([[player, sound]] if player else [])
 
 
 def spawn(command):
@@ -465,6 +589,8 @@ $app = '{{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}}\\WindowsPowerShell\\v1.0\\power
 
 
 def notify(kind, state, run=spawn):
+    if os.environ.get("SQUAD_NO_ALERTS"):
+        return None
     title = HEADINGS[kind]
     text = f"{state['title']}: {state['message']}"[:220]
     sound = str(sound_file(kind))
@@ -475,14 +601,9 @@ def notify(kind, state, run=spawn):
         script = windows_alert_script(kind, title, text, sound, url, answer_url(state))
         return run([powershell(), "-NoProfile", "-NonInteractive", "-EncodedCommand",
                     base64.b64encode(script.encode("utf-16-le")).decode()])
-    if sys.platform == "darwin":
-        run(["osascript", "-e", "on run a", "-e", "display notification (item 2 of a) with title (item 1 of a)",
-             "-e", "end run", title, text])
-        return run(["afplay", sound])
-    if shutil.which("notify-send"):
-        run(["notify-send", "-u", "normal" if kind == "done" else "critical", title, text])
-    player = shutil.which("paplay") or shutil.which("aplay")
-    return run([player, sound]) if player else None
+    link = answer_url(state)
+    for command in desktop_alerts(kind, title, text, sound, "Answer in Claude" if link else "Open dashboard", link or url):
+        run(command)
 
 
 def alert(state, status, message, question=""):
@@ -524,6 +645,9 @@ def ensure_server():
             return
 
 
+PAGES = {"/": ("dashboard.html", "text/html"), "/office.js": ("office.js", "text/javascript")}
+
+
 class Handler(BaseHTTPRequestHandler):
     last_request = time.time()
 
@@ -549,11 +673,15 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/ping":
             return self.reply({"squad": os.getpid()})
         Handler.last_request = time.time()
-        if url.path == "/":
-            return self.reply((SCRIPT.parent / "dashboard.html").read_bytes(), "text/html")
+        if url.path in PAGES:
+            name, kind = PAGES[url.path]
+            return self.reply((SCRIPT.parent / name).read_bytes(), kind)
         try:
             if url.path == "/api":
                 return self.reply(self.run_data(query.get("s")))
+            if url.path == "/office":
+                with LOCK:
+                    return self.reply({"rooms": office(), "now": time.time()})
             if url.path == "/report":
                 return self.report(query)
         except ValueError:
@@ -648,10 +776,10 @@ def cmd_open(session):
              "branch": git("branch", "--show-current"), "workspace": None, "log": [],
              "host": os.environ.get("CLAUDE_CODE_HOST_SESSION_ID")}
     set_status(state, "working")
-    # Hooks cannot see where the skill is installed, so they call it through this link.
-    link = HOME / "squad.py"
-    link.unlink(missing_ok=True)
-    link.symlink_to(SCRIPT)
+    # Hooks cannot see where the skill is installed, so they call it through this file.
+    launcher = HOME / "squad.py"
+    launcher.unlink(missing_ok=True)
+    launcher.write_text(f"import runpy\nrunpy.run_path({str(SCRIPT)!r}, run_name='__main__')\n", encoding="utf-8")
     ensure_server()
     url = dashboard_url(session)
     open_browser(url)

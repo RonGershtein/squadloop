@@ -64,6 +64,13 @@ tbody tr { transition: background-color 120ms ease } @media (hover: hover) { tbo
 dialog { margin: 0 0 0 auto; height: 100dvh; max-height: none; width: min(860px, 94vw); border: 0; background: var(--panel); color: var(--ink); padding: 24px 28px; transform: translateX(100%); transition: transform 180ms var(--ease-out), display 180ms allow-discrete, overlay 180ms allow-discrete }
 dialog[open] { transform: none; transition-duration: 260ms; transition-timing-function: var(--ease-drawer); @starting-style { transform: translateX(100%) } }
 dialog::backdrop { background: #000a }
+#now[hidden] { display: none }
+#office { position: relative; margin-top: 20px; min-height: 200px } #office canvas { display: block } .office-labels { position: absolute; inset: 0; pointer-events: none }
+.office-heading { position: absolute; padding: 4px 2px; min-width: 0 } .office-heading button, .office-heading h2 { pointer-events: auto; display: block; max-width: 100%; margin: 0; padding: 0; min-height: 0; background: none; font-size: 18px; font-weight: 600; line-height: 1.3; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.office-heading button:hover { background: none; color: var(--live) } .office-facts { font-size: 14px; color: var(--soft); line-height: 1.3 }
+.office-label { position: absolute; left: 0; top: 0; width: max-content; max-width: 184px; padding: 2px 8px; border-radius: var(--radius); background: #101314d9; text-align: center; line-height: 1.25; will-change: transform }
+.office-label > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .office-name { font-size: 14px; font-weight: 600 } .office-doing, .office-helpers { font-size: 13px; color: var(--soft) } .office-label[data-state=working] .office-doing { color: var(--live) }
+.office-chip { margin: 0 auto 2px; width: max-content; padding: 1px 8px; border-radius: var(--radius); font-size: 13px; font-weight: 600; color: var(--on-field); background: var(--warn) } .office-chip.failed { background: var(--bad) } .office-chip.pass { background: var(--good) }
 @media (prefers-reduced-motion: reduce) { .tag.running::before { animation: none } dialog, button { transition: none } button:active { transform: none } }
 </style>
 </head>
@@ -71,6 +78,7 @@ dialog::backdrop { background: #000a }
 <header class="row wrap">
   <nav role="tablist" aria-label="Views" class="grow">
     <button role="tab" id="t-overview" aria-controls="view">Overview</button>
+    <button role="tab" id="t-team" aria-controls="view">Team</button>
     <button role="tab" id="t-processes" aria-controls="view">Processes</button>
     <button role="tab" id="t-waiting" aria-controls="view">Waiting</button>
     <button role="tab" id="t-money" aria-controls="view">Money</button>
@@ -88,10 +96,10 @@ dialog::backdrop { background: #000a }
 <script>
 const $ = id => document.getElementById(id)
 const STEPS = ['coder', 'tester', 'reviewer', 'security']
-const TABS = ['overview', 'processes', 'waiting', 'money', 'improve']
+const TABS = ['overview', 'team', 'processes', 'waiting', 'money', 'improve']
 const WORDS = { running: 'Running', done: 'Done', pass: 'Passed', passed: 'Passed', changes: 'Changes needed', active: 'In progress', waiting: 'Waiting' }
 let session = new URLSearchParams(location.search).get('s') || '', tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview'
-let run = null, seen = '', skew = 0, offline = false, lessons = ''
+let run = null, seen = '', skew = 0, offline = false, lessons = '', office = null, rooms = []
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 const cap = text => text.charAt(0).toUpperCase() + text.slice(1)
@@ -188,8 +196,32 @@ const VIEWS = {
   improve: () => `<section class="panel">${lessons ? markdown(lessons) : '<h2>Improvement report</h2><p class="soft">Written at the end of the run: what the reviewer found, how it was fixed, and what to add to CLAUDE.md so it does not come back.</p>'}</section>`,
 }
 
+// The Team tab: the pixel-agents office, loaded the first time it is opened.
+async function team() {
+  if (!$('office')) {
+    office = null
+    $('view').innerHTML = '<div id="office"><p class="soft">Opening the office</p></div>'
+    if (!window.SquadOffice) await new Promise((done, failed) => document.head.append(Object.assign(document.createElement('script'), { src: '/office.js', onload: done, onerror: failed })))
+    const root = $('office')
+    const opened = root && await SquadOffice.create(root, id => { session = id; history.replaceState(null, '', '?s=' + id + '#overview'); tab = 'overview'; poll(true) })
+    if (root !== $('office')) return opened?.stop()
+    office = opened
+  }
+  if (!office) return
+  rooms = (await (await fetch('/office')).json()).rooms
+  $('no-office')?.remove()
+  if (!rooms.length) $('view').insertAdjacentHTML('beforeend', '<p class="soft" id="no-office">No Claude Code session has been active in the last hour.</p>')
+  office?.update(rooms)
+}
+
+function leaveTeam() { office?.stop(); office = null }
+
 function render() {
-  if (!run) { $('headline').textContent = 'No squad runs yet'; $('detail').textContent = 'Type /ron-team-squad in Claude Code to start one.'; return }
+  TABS.forEach(t => { $('t-' + t).setAttribute('aria-selected', t === tab); $('t-' + t).tabIndex = t === tab ? 0 : -1 })
+  $('now').hidden = tab === 'team'
+  if (tab === 'team') { $('question').hidden = true; if (!$('office')) team(); return }
+  leaveTeam()
+  if (!run) { $('headline').textContent = 'No squad runs yet'; $('detail').textContent = 'Type /ron-team-squad in Claude Code to start one.'; $('view').innerHTML = ''; return }
   const [head, detail] = headline()
   $('now').className = run.status
   if ($('headline').textContent !== head) $('headline').textContent = head
@@ -203,7 +235,6 @@ function render() {
   const passed = run.parts.filter(p => p.status === 'passed').length
   $('figures').innerHTML = [['Time', span(run.started, run.ended)], ['Parts passed', run.parts.length ? `${passed} of ${run.parts.length}` : 'None yet'], ['Rounds', run.parts.reduce((n, p) => n + p.rounds.length, 0)], ['Agents', run.processes.length], ['New tokens', count(run.total.tokens)], ['Re-read from cache', count(run.total.cache_read)], ['Feature cost, estimated', money(run.total.cost)]]
     .map(([k, v], i) => `<div class="${k.startsWith('Feature') ? 'cost' : ''}"><dt>${k}</dt><dd>${v}</dd></div>`).join('')
-  TABS.forEach(t => { $('t-' + t).setAttribute('aria-selected', t === tab); $('t-' + t).tabIndex = t === tab ? 0 : -1 })
   $('t-processes').textContent = `Processes (${run.processes.length})`
   $('t-waiting').textContent = `Waiting (${run.queue.length})`
   $('view').setAttribute('aria-labelledby', 't-' + tab)
@@ -213,19 +244,22 @@ function render() {
   tick()
 }
 
-async function poll() {
+async function poll(force) {
   try {
     const data = await (await fetch('/api?s=' + encodeURIComponent(session))).json()
     if (data.run) skew = data.run.now - Date.now() / 1000
     const fresh = JSON.stringify({ ...data, run: { ...data.run, now: 0 } })
-    if (fresh !== seen || offline) {
+    if (fresh !== seen || offline || force) {
       seen = fresh; run = data.run; offline = false
       lessons = run?.improvements ? await (await fetch(reportUrl('improvement-report.md'))).text() : ''
+      $('runs').hidden = !data.runs.length
       $('runs').innerHTML = data.runs.map(r => `<option value="${esc(r.session)}" ${r.session === run?.session ? 'selected' : ''}>${esc(r.title)}, ${esc(new Date(r.started * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }))}</option>`).join('')
       render()
     }
+    if (tab === 'team' && office) await team()
   } catch {
     offline = true
+    $('now').hidden = false
     $('now').className = 'failed'
     $('headline').textContent = 'The dashboard lost its server'
     $('detail').textContent = 'The squad itself may still be running. Check Claude Code.'
@@ -248,7 +282,7 @@ $('view').onclick = async e => {
 }
 $('close').onclick = () => $('report').close()
 $('report').onclick = e => { if (e.target === $('report')) $('report').close() }
-poll(); setInterval(poll, 2000); setInterval(tick, 1000)
+poll(); setInterval(() => poll(), 2000); setInterval(tick, 1000)
 </script>
 </body>
 </html>

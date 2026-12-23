@@ -129,6 +129,18 @@ class SquadTest(unittest.TestCase):
         self.assertEqual(self.alerts, [("waiting", "Which one?")])
         self.assertIn("**A:** first", squad.load_state(SESSION)["question"])
 
+    def test_office_shows_squads_and_other_sessions(self):
+        self.agent("a", "P1 R1 coder", 990, finished=False)
+        other = "22222222-bbbb"
+        self.write(self.logs / f"{other}.jsonl", [
+            {"type": "ai-title", "aiTitle": "Fix login"}, {"entrypoint": "cli", **reply(time.time(), "x", stop="end_turn"), "cwd": "/w/shop"}])
+        self.write(self.logs / "33333333-cccc.jsonl", [{"entrypoint": "sdk-cli", **reply(time.time(), "y")}])
+        squad_room, plain = squad.office()
+        self.assertEqual((squad_room["title"], plain["title"], plain["folder"]), ("Notes", "Fix login", "shop"))
+        people = {p["role"]: p["state"] for p in squad_room["people"]}
+        self.assertEqual((people["coder"], people["tester"], people["lead"]), ("working", "idle", "idle"))
+        self.assertEqual(plain["people"][0]["state"], "you")
+
     def test_no_alert_after_done(self):
         squad.cmd_finish(SESSION, "done", "ok")
         self.hook("Stop", background_tasks=[])
@@ -137,6 +149,20 @@ class SquadTest(unittest.TestCase):
     def test_alert_text_cannot_reach_powershell(self):
         script = squad.windows_alert_script("waiting", "t", "'; calc; $(calc) \u05e9", "C:\\a.wav", "http://localhost/")
         self.assertNotIn("calc", script)
+
+    def test_doing_is_readable(self):
+        self.assertEqual(squad.doing("Edit: /a/b/notes.py"), "Editing notes.py")
+        self.assertEqual(squad.doing("Bash: Run tests"), "Run tests")
+        self.assertEqual(squad.doing("mcp__x__y"), "Using a tool")
+
+    def test_mac_and_linux_alerts(self):
+        alert = ("waiting", "Title", "$(rm) \"text\"", "/s.wav", "Answer", "claude://x")
+        dialog, sound = squad.desktop_alerts(*alert, system="darwin")
+        self.assertEqual((dialog[0], dialog[-4:], sound), ("osascript", ["Title", "$(rm) \"text\"", "Answer", "claude://x"], ["afplay", "/s.wav"]))
+        shown, played = squad.desktop_alerts(*alert, system="linux", which=lambda name: name in ("notify-send", "aplay") and name)
+        self.assertNotIn("$(rm)", shown[2])
+        self.assertEqual((shown[4], shown[5:], played), ("critical", list(alert[1:3] + alert[4:]), ["aplay", "/s.wav"]))
+        self.assertEqual(squad.desktop_alerts(*alert, system="linux", which=lambda name: None), [])
 
     def test_session_id_cannot_leave_the_folder(self):
         with self.assertRaises(ValueError):
