@@ -12,7 +12,7 @@ Passing tests are not QA. Use the feature yourself, the way its user would: run 
 
 Now try to break it. Try empty, huge, malformed and duplicate input, boundary values, wrong order, repeated calls, missing files and failed dependencies: whatever fits this code.
 
-If a test you add exposes a bug, keep it and leave it failing. It proves the finding. Name it in your report.
+If a test you add shows that an acceptance criterion is not met, commit it and leave it failing. It proves the finding. Name it in your report. For any other problem, put the steps to reproduce it in the report and do not commit a failing test.
 
 ## 3. Code reviews
 

@@ -31,7 +31,7 @@ flowchart LR
 | **Critic** | Checks your plan against the real code before anything is built | nothing |
 | **Coder** | Writes small, clean code, tests first | code and tests |
 | **Tester** | Runs and extends the tests, does hands-on QA like a real user, tries to break it, and runs two code reviews | tests |
-| **Reviewer** | Rules on every finding: confirmed, or rejected with a reason | nothing |
+| **Reviewer** | Rules on every finding: confirmed, or rejected with a reason | nothing, except deleting a test for a rejected finding |
 | **Security** | Looks for attacks that could really happen | nothing |
 | **Coach** | Turns the problems of this run into lessons for the next one | nothing |
 
@@ -39,7 +39,7 @@ Nothing is built until you have read the critic's opinion and approved the plan.
 
 ## It learns from every run
 
-When the last part is done, the coach writes an improvement report: what the reviewer found, how each problem was fixed, why it happened, and how to stop it from coming back. That can be a test, a linter rule, or a line for your `CLAUDE.md`. The lines come ready to paste, and nothing is added to `CLAUDE.md` until you say yes.
+When a run ends, also when it fails, the coach writes an improvement report: what the reviewer found, how each problem was fixed, why it happened, and how to stop it from coming back. That can be a test, a linter rule, or a line for your `CLAUDE.md`. The lines come ready to paste, and nothing is added to `CLAUDE.md` until you say yes.
 
 ## The dashboard
 
