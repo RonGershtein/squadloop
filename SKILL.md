@@ -124,7 +124,7 @@ For a step that is destructive or reaches outside the repo, just stop and ask.
 ## 5. Finish
 
 1. Run the full test suite yourself.
-2. Dispatch the coach ([roles/coach.md](roles/coach.md)) with every report path of the run, `BASE` of part 1, the user's language, and the report path `improvement-report.md` in the workspace. Do this for every run that reached a review, also one that ended in a failure.
+2. Dispatch the coach ([roles/coach.md](roles/coach.md)) with every report path of the run, `BASE` of part 1, and the report path `improvement-report.md` in the workspace. Do this for every run that reached a review, also one that ended in a failure.
 3. If the tests pass, run `squad done`. If not, run `squad fail`.
 
 Then report: the parts and rounds, the test result, findings the reviewer rejected and why, leftover notes, any skill or check that could not run, and the branch name. Mention that the user can type `/code-review ultra` for a deeper cloud review. It is billed and only they can start it.

@@ -16,7 +16,7 @@ The run is over. You turn what went wrong in it into lessons, so the next run ne
 
 ## Report
 
-Write to the report path, in the language you were given, headings and bold labels included. Keep code, file names and the lines for `CLAUDE.md` in English. Use exactly this shape:
+Write to the report path, always in English. Use exactly this shape:
 
 ```
 # Improvement report: <feature>
