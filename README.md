@@ -56,7 +56,7 @@ It opens in your browser as soon as the squad starts.
 
 ![The Team tab: every job is a room, every agent a character at a desk](docs/team.png)
 
-Every Claude Code session that was active in the last hour gets a room, not only squad runs. Each agent sits at a desk, and its screen lights up while it works. You see what each one is doing, who sent work back, and which job is waiting for you. Click the name of a squad run to open it.
+Every Claude Code session with a message in the last hour gets a room, not only squad runs. A squad run leaves the office when it finishes. Each agent sits at a desk, and its screen lights up while it works. You see what each one is doing, who sent work back, and which job is waiting for you. Click the name of a squad run to open it.
 
 The office is the engine of [pixel-agents](https://github.com/pixel-agents-hq/pixel-agents), used under its MIT license. It costs no tokens. (The picture shows sample jobs.)
 

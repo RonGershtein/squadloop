@@ -141,6 +141,15 @@ class SquadTest(unittest.TestCase):
         self.assertEqual((people["coder"], people["tester"], people["lead"]), ("working", "idle", "idle"))
         self.assertEqual(plain["people"][0]["state"], "you")
 
+    def test_office_drops_finished_and_old_sessions(self):
+        old = "22222222-bbbb"
+        self.write(self.logs / f"{old}.jsonl", [reply(time.time() - 2 * squad.OFFICE_WINDOW, "x"), {"type": "cost-state"}])
+        self.assertEqual([r["id"] for r in squad.office()], [SESSION])  # the old file was touched just now
+        squad.cmd_finish(SESSION, "done", "ok")
+        self.assertEqual(squad.office(), [])
+        self.write(self.logs / f"{SESSION}.jsonl", [reply(time.time() + 120, "later")])
+        self.assertEqual([r["squad"] for r in squad.office()], [False])  # used again after the run
+
     def test_no_alert_after_done(self):
         squad.cmd_finish(SESSION, "done", "ok")
         self.hook("Stop", background_tasks=[])

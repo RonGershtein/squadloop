@@ -461,22 +461,28 @@ def session_room(session, log, now):
 
 
 def office():
-    """One room for every Claude Code session on this computer that was active in the last hour."""
+    """One room for every Claude Code session on this computer with a message in the last hour, except finished squad runs."""
     now, rooms = time.time(), []
     for path in PROJECTS.glob("*/*.jsonl"):
-        folder = path.with_suffix("") / "subagents"
+        files = [path, *(path.with_suffix("") / "subagents").glob("**/*.jsonl")]
         try:
-            active = max([path.stat().st_mtime] + [p.stat().st_mtime for p in folder.glob("**/*.jsonl")])
+            touched = max(p.stat().st_mtime for p in files)
         except OSError:
             continue
-        if now - active > OFFICE_WINDOW:
+        if now - touched > OFFICE_WINDOW:
             continue
+        # The app also writes to old transcripts, so only the time of the last message counts.
+        active = max(transcript(p).last or 0 for p in files)
         log = transcript(path)
-        if not log.messages:
+        if not log.messages or now - active > OFFICE_WINDOW:
             continue
         state = load_state(path.stem) if re.fullmatch(r"[\w-]+", path.stem) else None
         if not state and log.entrypoint.startswith("sdk"):
             continue  # started by a script or a plugin, not by the user
+        if state and state["status"] == "done":
+            if active <= state["since"] + 60:
+                continue
+            state = None  # used again after the run: an ordinary session
         room = squad_room(path.stem) if state else session_room(path.stem, log, now)
         rooms.append({"id": path.stem, "active": active, **room})
     order = {"failed": 0, "waiting": 1, "working": 1, "done": 2}
