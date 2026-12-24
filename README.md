@@ -94,7 +94,7 @@ Keep the folder name `ron-team-squad`, because it is also the command. Then star
 /ron-team-squad docs/plan.md coder=sonnet    a cheaper model for the coder
 ```
 
-Only you can start it. Claude never runs it on its own.
+Start it yourself with `/ron-team-squad`, or ask Claude for the squad in plain words. Claude can also start it when a plan is ready, but nothing is built until you approve the plan. To make it start only when you type the command, add `disable-model-invocation: true` to the top block of `SKILL.md`.
 
 ### What it does to your repo
 

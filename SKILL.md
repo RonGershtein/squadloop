@@ -2,7 +2,6 @@
 name: ron-team-squad
 description: Use when a feature plan is ready (usually straight out of plan mode) and should be built part by part by a squad of agents - plan critic, coder, tester, reviewer, security.
 argument-hint: "[path/to/plan.md] [coder=sonnet|opus|haiku]"
-disable-model-invocation: true
 allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/squad.py" *)
 hooks:
   PreToolUse:
