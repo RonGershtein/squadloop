@@ -17,6 +17,7 @@ import math
 import os
 import re
 import shutil
+import socketserver
 import struct
 import subprocess
 import sys
@@ -638,7 +639,7 @@ def ensure_server():
     if info:
         os.kill(info["pid"], 15)
     spawn([sys.executable, str(SCRIPT), "serve"])
-    for _ in range(40):
+    for _ in range(100):
         time.sleep(0.1)
         info = server_info()
         if info and info["version"] == version():
@@ -709,6 +710,15 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(path.read_bytes(), "text/plain")
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def server_bind(self):
+        # HTTPServer looks up the computer's name here, which can hang for many seconds on macOS.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 LOCK = threading.Lock()
 
 
@@ -741,7 +751,7 @@ def serve():
     HOME.mkdir(mode=0o700, exist_ok=True)
     for port in PORTS:
         try:
-            server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+            server = Server(("127.0.0.1", port), Handler)
             break
         except OSError:
             continue
